@@ -82,18 +82,26 @@ function lsLoad(key) { try { const v=localStorage.getItem(key); return v?JSON.pa
 function lsSave(key,val) { try { localStorage.setItem(key,JSON.stringify(val)); } catch {} }
 
 // ─── API ─────────────────────────────────────────────────────────
-async function callAI(messages, system) {
-  const res = await fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({messages,system}) });
+async function callAI(messages, profile, mode, stage) {
+  const res = await fetch('/api/chat', { 
+    method:'POST', 
+    headers:{'Content-Type':'application/json'}, 
+    body:JSON.stringify({ messages, profile, mode, stage }) 
+  });
   const data = await res.json();
   return data.content?.[0]?.text || '';
 }
 
-async function extractGem(msgs) {
+async function extractGem(msgs, profile) {
   if (msgs.length<4) return null;
-  const conv = msgs.map(m=>`${m.role==="user"?"あなた":"サポーター"}：${m.content}`).join("\n");
-  const system = `会話から故人に関する記憶の断片を一つ抽出し、JSON形式のみで返してください。{"category":"person|time|habit|unsaid|future","content":"抽出内容（50〜100文字）"} JSONのみ。説明不要。該当なければ null。`;
+  const conv = msgs.map(m=>`${m.role===\"user\"?\"あなた\":\"サポーター\"}：${m.content}`).join("\n");
   try {
-    const text = await callAI([{role:"user",content:`以下から抽出：\n\n${conv}`}], system);
+    const text = await callAI(
+      [{role:"user",content:`以下から故人の記憶を抽出して：\n\n${conv}`}], 
+      profile, 
+      'extract_gem', 
+      null
+    );
     const clean = text.trim().replace(/```json|```/g,"").trim();
     return clean&&clean!=="null"?JSON.parse(clean):null;
   } catch { return null; }
@@ -137,6 +145,7 @@ export default function App() {
   const [minput,     setMinput]     = useState("");
   const [extracting, setExtracting] = useState(false);
   const [refugeView, setRefugeView] = useState("main");
+  const [mode,       setMode]       = useState("normal");
   const [groundStep, setGroundStep] = useState(0);
   const [groundDone, setGroundDone] = useState(false);
   const [breathActive,setBreathActive]=useState(false);
@@ -177,24 +186,24 @@ export default function App() {
 
   const startChat=async s=>{
     setStage(s);setMessages([]);setPage("chat");setLoading(true);
-    try{setMessages([{role:"assistant",content:await callAI([{role:"user",content:"はじめます"}],buildSystem(profile,s))}]);}
+    try{setMessages([{role:"assistant",content:await callAI([{role:"user",content:"はじめます"}], profile, 'normal', s)}]);}
     catch{setMessages([{role:"assistant",content:"少し問題が起きました。もう一度試してみてください。"}]);}
     setLoading(false);
   };
 
   const startRefugeChat=async()=>{
-    setMessages([]);setPage("refuge-chat");setLoading(true);
-    try{setMessages([{role:"assistant",content:await callAI([{role:"user",content:"ここに来ました"}],buildRefugeSystem(profile))}]);}
+    setMessages([]);setMode("refuge");setPage("refuge-chat");setLoading(true);
+    try{setMessages([{role:"assistant",content:await callAI([{role:"user",content:"ここに来ました"}], profile, 'refuge', null)}]);}
     catch{setMessages([{role:"assistant",content:"ここに来てくれてよかった。"}]);}
     setLoading(false);
   };
 
-  const send=async systemOverride=>{
+  const send=async ()=>{
     if(!input.trim()||loading) return;
     const txt=input.trim(); setInput("");
     const next=[...messages,{role:"user",content:txt}];
     setMessages(next); setLoading(true);
-    try{setMessages([...next,{role:"assistant",content:await callAI(next,systemOverride||buildSystem(profile,stage))}]);}
+    try{setMessages([...next,{role:"assistant",content:await callAI(next, profile, mode === 'refuge' ? 'refuge' : 'normal', stage)}]);}
     catch{setMessages([...next,{role:"assistant",content:"…"}]);}
     setLoading(false);
   };
@@ -207,6 +216,7 @@ export default function App() {
       const updated=[...memorial,m]; setMemorial(updated); lsSave("grief-memorial",updated);
     }
     setExtracting(false); setPage("hub"); setTab("memorial");
+    setMode("normal");
   };
 
   const saveDiary=()=>{
@@ -352,7 +362,7 @@ export default function App() {
   if(page==="refuge-chat") return (
     <div className="yn refuge-bg"><div className="chat-wrap">
       <header className="chat-hdr refuge-hdr">
-        <button className="icon-btn" onClick={()=>{setPage("hub");setTab("refuge");setRefugeView("main");}}>
+        <button className="icon-btn" onClick={()=>{setMode("normal");setPage("hub");setTab("refuge");setRefugeView("main");}}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3L5 8l5 5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
         </button>
         <div className="chat-hdr-info">
